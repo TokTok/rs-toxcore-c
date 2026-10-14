@@ -1,0 +1,16 @@
+[package]
+name = "toxcore"
+edition.workspace = true
+autotests = false
+
+[dependencies]
+serde.workspace = true
+tox-proto.workspace = true
+tox-sys.workspace = true
+
+[[test]]
+name = "integration_test"
+
+[lints.rust]
+# Passed by the tokstyle linter during analysis.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tokstyle)"] }

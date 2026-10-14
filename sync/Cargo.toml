@@ -1,0 +1,17 @@
+[package]
+name = "tox-sync"
+edition.workspace = true
+
+[dependencies]
+rand.workspace = true
+sha2.workspace = true
+tox-proto.workspace = true
+toxcore.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints.rust]
+# Enabled by the tokstyle linter during static analysis.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tokstyle)"] }

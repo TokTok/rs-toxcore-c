@@ -1,0 +1,44 @@
+load("@rules_rust//rust:defs.bzl", "rust_clippy", "rust_library", "rust_test", "rustfmt_test")
+load("//rs-toxcore-c/linter:defs.bzl", "rust_tokstyle")
+
+rust_library(
+    name = "nodes",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//rs-toxcore-c/apps:__subpackages__"],
+    deps = [
+        "//rs-toxcore-c:toxcore",
+        "@crates//:hex",
+        "@crates//:reqwest",
+        "@crates//:serde",
+        "@crates//:tokio",
+        "@crates//:tracing",
+    ],
+)
+
+rust_test(
+    name = "fallback_test",
+    srcs = ["tests/fallback_test.rs"],
+    edition = "2024",
+    deps = [":nodes"],
+)
+
+rust_clippy(
+    name = "clippy",
+    testonly = True,
+    deps = [":nodes"],
+)
+
+rust_tokstyle(
+    name = "tokstyle",
+    testonly = True,
+    deps = [":nodes"],
+)
+
+rustfmt_test(
+    name = "rustfmt",
+    targets = [
+        ":fallback_test",
+        ":nodes",
+    ],
+)

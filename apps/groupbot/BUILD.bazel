@@ -1,12 +1,13 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_clippy")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_clippy", "rustfmt_test")
+load("//rs-toxcore-c/linter:defs.bzl", "rust_tokstyle")
 
 rust_binary(
     name = "groupbot",
     srcs = glob(["src/**/*.rs"]),
     edition = "2024",
-    rustc_flags = ["-Clink-arg=-fuse-ld=bfd"],
     deps = [
         "//rs-toxcore-c:toxcore",
+        "//rs-toxcore-c/apps/nodes",
         "@crates//:clap",
         "@crates//:hex",
         "@crates//:reqwest",
@@ -24,4 +25,17 @@ rust_clippy(
     deps = [
         ":groupbot",
     ],
+)
+
+rust_tokstyle(
+    name = "tokstyle",
+    testonly = True,
+    deps = [
+        ":groupbot",
+    ],
+)
+
+rustfmt_test(
+    name = "rustfmt",
+    targets = [":groupbot"],
 )

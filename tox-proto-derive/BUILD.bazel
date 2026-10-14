@@ -1,0 +1,31 @@
+load("@rules_rust//rust:defs.bzl", "rust_clippy", "rust_proc_macro", "rustfmt_test")
+load("//rs-toxcore-c/linter:defs.bzl", "rust_tokstyle")
+
+rust_proc_macro(
+    name = "tox-proto-derive",
+    srcs = glob(["src/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:proc-macro2",
+        "@crates//:quote",
+        "@crates//:syn",
+    ],
+)
+
+rust_clippy(
+    name = "clippy",
+    testonly = True,
+    deps = [":tox-proto-derive"],
+)
+
+rust_tokstyle(
+    name = "tokstyle",
+    testonly = True,
+    deps = [":tox-proto-derive"],
+)
+
+rustfmt_test(
+    name = "rustfmt",
+    targets = [":tox-proto-derive"],
+)

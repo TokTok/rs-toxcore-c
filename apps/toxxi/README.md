@@ -1,0 +1,107 @@
+# Toxxi
+
+A Terminal Tox Client (TUI).
+
+## Features
+
+-   **TUI Mode**: A full-featured terminal interface based on `ratatui` and
+    `crossterm`.
+-   **Dynamic Help**: Built-in command registry providing automatic help.
+-   **Event Tracking**: Real-time monitoring of network events, read receipts,
+    and status changes.
+
+## Running
+
+Simply run the binary to start the interactive client:
+
+```bash
+bazel run //rs-toxcore-c/apps/toxxi
+```
+
+## Linking to another toxxi
+
+You can link a toxxi instance as a device to a home toxxi instance (see
+[account sync](../doc/account-sync.md)):
+
+1.  On the home, `/device pair` gives a link, valid for 10 minutes.
+2.  On the new device, run `/link <link>` using an empty profile (no friends,
+    groups, or conferences).
+
+A linked toxxi uses a separate Tox key as the device key, with only the home as
+a friend. Everything shown comes from synced account events and facts
+(friends, chat history, requests, invites). User actions (messages, name and
+status changes, friends, creating/joining/leaving chats, answering invites) are
+forwarded to the home to execute on Tox. Files, avatars, and calls still run on
+the home only. The original profile event log is archived as
+`events-<device key>.log`.
+
+## Android
+
+`android/` wraps toxxi in an Android app: toxxi runs in-process on a ratatui
+backend rendered by the Android view with soft keyboard input. See
+`android/build-native.sh` for prerequisites, then:
+
+```bash
+android/build-native.sh x86_64      # or arm64-v8a, into app/src/main/jniLibs
+(cd android && ./gradlew assembleDebug)
+```
+
+New profiles start with UDP disabled. Run `/link` to connect the app to a home
+toxxi instance running on a server.
+
+## Development
+
+Toxxi uses a Registry-Based Architecture. To add a new command, add a new
+`CommandDef` to the `COMMANDS` array of the matching module in `src/commands/`.
+It will automatically appear in `/help`.
+
+## Testing
+
+### UI Snapshot Tests
+
+Toxxi uses "golden" snapshot tests to verify the UI and widget rendering. These
+tests compare the rendered terminal output against stored reference files in
+`tests/snapshots/`.
+
+To run all UI and widget tests:
+
+```bash
+bazel test //rs-toxcore-c/apps/toxxi:...
+```
+
+To update widget snapshots (e.g., after changing a single widget's rendering):
+
+```bash
+INSTA_UPDATE=always bazel run //rs-toxcore-c/apps/toxxi:widgets-sidebar-test -- --nocapture
+```
+
+To update full UI snapshots (e.g., after changing the global layout or status
+bar):
+
+```bash
+INSTA_UPDATE=always bazel run //rs-toxcore-c/apps/toxxi:ui-golden-test -- --nocapture
+```
+
+To update all snapshots in the project:
+
+```bash
+# This will run all UI and widget tests and update snapshots in the source tree
+for t in $(bazel query 'kind(rust_test, //rs-toxcore-c/apps/toxxi:all)' | grep -E "widgets|ui-golden"); do
+    INSTA_UPDATE=always bazel run $t -- --nocapture
+done
+```
+
+### Tests without Tox
+
+Multi-device protocol behaviour (account sync, pairing, linked profiles) is
+tested on `toxxi::testing::network` in a single process, where messages sent to
+a friend arrive immediately as incoming events. These tests run in milliseconds
+and are deterministic (see `tests/linked_test.rs`). Tests against real Tox
+(`*_e2e_test.rs`) cover home-side Tox behaviour (joining groups, invites,
+receipts).
+
+### Snapshots
+
+The snapshots are stored in `tests/snapshots/`. We use a `FakeTimeProvider`
+initialized to a fixed UTC time (2023-01-01 12:00:00 UTC) to ensure
+deterministic output across different environments and timezones.

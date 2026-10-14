@@ -33,7 +33,7 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
             &mut self,
             friend: FriendNumber,
             file: FileNumber,
-            _kind: u32,
+            _kind: FileKind,
             file_size: u64,
             _filename: &[u8],
         ) {
@@ -76,9 +76,9 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
             &mut self,
             _friend: FriendNumber,
             _file: FileNumber,
-            control: ToxFileControl,
+            control: FileControl,
         ) {
-            if control == ToxFileControl::TOX_FILE_CONTROL_CANCEL {
+            if control == FileControl::Cancel {
                 self.state.lock().unwrap().canceled = true;
             }
         }
@@ -97,23 +97,22 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
     };
 
     let pk1 = harness.toxes[1].tox.public_key();
-    let f0 = harness.toxes[0].tox.lookup_friend(&pk1).unwrap();
+    let f0 = harness.toxes[0].tox.friend_by_public_key(&pk1).unwrap();
 
     let file_data = b"Hello File Transfer World";
 
-    // 1. Alice sends file request
     let _file = harness.toxes[0]
         .tox
         .file_send(
             &f0,
-            ToxFileKind::TOX_FILE_KIND_DATA as u32,
+            FileKind::DATA,
             file_data.len() as u64,
             None,
             b"test.txt",
         )
         .unwrap();
 
-    // 2. Wait for Bob to receive request
+    // Wait for the request to reach Bob.
     let start = Instant::now();
     let mut bob_friend = None;
     let mut bob_file = None;
@@ -130,12 +129,11 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
     let bob_friend = bob_friend.expect("Bob did not receive file request");
     let bob_file = bob_file.expect("Bob did not receive file number");
 
-    // 3. Bob accepts file
     let bob_friend_obj = harness.toxes[1].tox.friend(bob_friend);
     harness.toxes[1]
         .tox
         .file(&bob_friend_obj, bob_file)
-        .control(ToxFileControl::TOX_FILE_CONTROL_RESUME)
+        .control(FileControl::Resume)
         .unwrap();
 
     // 4. Drive transfer
@@ -151,7 +149,7 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
 
         if let Some(req) = req {
             if req.length == 0 {
-                // A length of 0 indicates the requester has finished the transfer.
+                // A length of 0 means the transfer is complete.
             } else {
                 let pos = req.position as usize;
                 let friend_obj = harness.toxes[0].tox.friend(req.friend);
@@ -193,13 +191,12 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
         s.pending_request = None;
     }
 
-    // Alice sends file
     println!("Alice sending file request...");
     let file_obj = harness.toxes[0]
         .tox
         .file_send(
             &f0,
-            ToxFileKind::TOX_FILE_KIND_DATA as u32,
+            FileKind::DATA,
             file_data_cancel.len() as u64,
             None,
             b"cancel.txt",
@@ -227,21 +224,17 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
         bob_friend, bob_file
     );
 
-    // Bob accepts
     println!("Bob accepting file...");
     let bob_friend_obj = harness.toxes[1].tox.friend(bob_friend);
     harness.toxes[1]
         .tox
         .file(&bob_friend_obj, bob_file)
-        .control(ToxFileControl::TOX_FILE_CONTROL_RESUME)
+        .control(FileControl::Resume)
         .unwrap();
     println!("Bob accepted file.");
 
-    // Alice cancels immediately
     println!("Alice canceling file...");
-    file_obj
-        .control(ToxFileControl::TOX_FILE_CONTROL_CANCEL)
-        .unwrap();
+    file_obj.control(FileControl::Cancel).unwrap();
     println!("Alice canceled file.");
 
     // Wait for cancel event on Bob
@@ -254,4 +247,113 @@ pub fn subtest_file_transfer(harness: &mut TestHarness) {
             break;
         }
     }
+}
+
+/// Checks that cancelling a file while the other end accepts it doesn't end the
+/// next files.
+pub fn subtest_file_after_cancel(harness: &mut TestHarness) {
+    println!("Running subtest_file_after_cancel...");
+
+    #[derive(Default)]
+    struct Files {
+        // File numbers offered to the receiver.
+        offered: Vec<FileNumber>,
+        // Chunk requests received by the sender.
+        requests: Vec<(FileNumber, u64, usize)>,
+        // File numbers completely received by the receiver.
+        completed: Vec<FileNumber>,
+    }
+    impl ToxHandler for Files {
+        fn on_file_recv(
+            &mut self,
+            _: FriendNumber,
+            file: FileNumber,
+            _: FileKind,
+            _: u64,
+            _: &[u8],
+        ) {
+            self.offered.push(file);
+        }
+        fn on_file_recv_chunk(&mut self, _: FriendNumber, file: FileNumber, _: u64, data: &[u8]) {
+            if data.is_empty() {
+                self.completed.push(file);
+            }
+        }
+        fn on_file_chunk_request(
+            &mut self,
+            _: FriendNumber,
+            file: FileNumber,
+            position: u64,
+            length: usize,
+        ) {
+            self.requests.push((file, position, length));
+        }
+    }
+
+    let mut files = Files::default();
+    let sender = harness.toxes[0]
+        .tox
+        .friend_by_public_key(&harness.toxes[1].tox.public_key())
+        .unwrap();
+    let receiver = harness.toxes[1]
+        .tox
+        .friend_by_public_key(&harness.toxes[0].tox.public_key())
+        .unwrap();
+    let data = b"after";
+    let send = |name: &[u8]| {
+        harness.toxes[0]
+            .tox
+            .file_send(&sender, FileKind::DATA, data.len() as u64, None, name)
+            .unwrap()
+            .number()
+    };
+    // Iterate until `done` returns true or `limit` elapses.
+    let run = |files: &mut Files, limit: Duration, done: &dyn Fn(&Files) -> bool| {
+        let start = Instant::now();
+        while start.elapsed() < limit && !done(files) {
+            harness.iterate(files);
+            for (file, position, length) in std::mem::take(&mut files.requests) {
+                let chunk = &data[(position as usize).min(data.len())..];
+                let _ = harness.toxes[0]
+                    .tox
+                    .file(&sender, file)
+                    .send_chunk(position, &chunk[..chunk.len().min(length)]);
+            }
+        }
+    };
+    let accept = |file: FileNumber| {
+        harness.toxes[1]
+            .tox
+            .file(&receiver, file)
+            .control(FileControl::Resume)
+            .unwrap();
+    };
+
+    let wait = Duration::from_secs(5);
+    // Time for the last packets of a file to arrive.
+    let settle = Duration::from_secs(1);
+
+    let cancelled = send(b"cancelled.txt");
+    run(&mut files, wait, &|f| !f.offered.is_empty());
+    accept(files.offered.remove(0));
+    harness.toxes[0]
+        .tox
+        .file(&sender, cancelled)
+        .control(FileControl::Cancel)
+        .unwrap();
+    run(&mut files, settle, &|_| false);
+
+    // The first of these files reuses the number of the cancelled one.
+    send(b"first.txt");
+    send(b"second.txt");
+    run(&mut files, wait, &|f| f.offered.len() == 2);
+    for file in std::mem::take(&mut files.offered) {
+        accept(file);
+    }
+    run(&mut files, wait, &|f| f.completed.len() == 2);
+    assert_eq!(
+        files.completed.len(),
+        2,
+        "Files after a cancel didn't arrive"
+    );
 }

@@ -1,0 +1,35 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_clippy", "rustfmt_test")
+load("//rs-toxcore-c/linter:defs.bzl", "rust_tokstyle")
+
+rust_binary(
+    name = "echobot",
+    srcs = ["src/main.rs"],
+    compile_data = ["echobot.png"],
+    edition = "2024",
+    deps = [
+        "//rs-toxcore-c:toxcore",
+        "//rs-toxcore-c/apps/nodes",
+        "@crates//:clap",
+        "@crates//:hex",
+        "@crates//:tokio",
+        "@crates//:tracing",
+        "@crates//:tracing-subscriber",
+    ],
+)
+
+rust_clippy(
+    name = "clippy",
+    testonly = True,
+    deps = [":echobot"],
+)
+
+rust_tokstyle(
+    name = "tokstyle",
+    testonly = True,
+    deps = [":echobot"],
+)
+
+rustfmt_test(
+    name = "rustfmt",
+    targets = [":echobot"],
+)
